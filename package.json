@@ -2,7 +2,7 @@
   "name": "gh-pipeline-status",
   "displayName": "GH Pipeline Status",
   "description": "Shows a green / red / pending circle in the status bar based on your GitHub Actions pipeline status.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "sam",
   "license": "MIT",
   "engines": {

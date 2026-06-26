@@ -13,6 +13,10 @@ your GitHub Actions pipeline status for the repo you have open.
 Hover the circle for the workflow name, branch, commit title, and age.
 Click it to open that run on GitHub.
 
+It follows the **repo of the file you're focused on**, so you can keep one big
+parent folder (e.g. `~/projects`) open with many repos inside and the circle
+updates to whichever repo the active editor belongs to.
+
 ## How it works
 
 It shells out to the [GitHub CLI](https://cli.github.com) (`gh run list`), so it
