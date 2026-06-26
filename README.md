@@ -1,14 +1,17 @@
 # GH Pipeline Status
 
-A tiny VS Code extension that puts a 🟢 / 🔴 / 🟡 circle in the status bar based on
-your GitHub Actions pipeline status for the repo you have open.
+A tiny VS Code extension that puts a themed status icon in the status bar based on
+your GitHub Actions pipeline status for the repo you have open. The icon follows
+your editor theme (it uses codicons, not emoji) and the whole item turns red on
+failure.
 
-| Circle | Meaning                                                      |
-| ------ | ------------------------------------------------------------ |
-| 🟢     | Latest run succeeded                                         |
-| 🔴     | Latest run failed (failure / timed out / startup failure)    |
-| 🟡     | Run in progress / queued / waiting (pending)                 |
-| ⚪     | No runs, cancelled/skipped, or a problem (hover for details) |
+| Status bar       | Meaning                                                           |
+| ---------------- | ----------------------------------------------------------------- |
+| 🟢 filled circle | Latest run succeeded                                              |
+| 🔴 red highlight | Latest run failed (failure / timed out / startup failure)         |
+| 🟡 spinner       | Run in progress / queued / waiting                                |
+| ⚪ hollow circle | No runs yet, or cancelled / skipped                               |
+| ⚠️ warning       | A problem to fix — `gh` missing, not logged in, or no GitHub repo |
 
 When a repo has several workflows it aggregates them: the circle shows the
 **worst** status (so a passing run never hides a failing sibling), and the
@@ -45,10 +48,12 @@ the circle appears in the status bar (bottom-left).
 
 ## Package / install permanently
 
+Build a `.vsix` and install it locally:
+
 ```bash
-npm install -g @vscode/vsce
-vsce package                 # produces gh-pipeline-status-0.0.1.vsix
-code --install-extension gh-pipeline-status-0.0.1.vsix
+npm install
+npm run package              # produces gh-pipeline-status-<version>.vsix
+code --install-extension gh-pipeline-status-*.vsix
 ```
 
 ## Settings

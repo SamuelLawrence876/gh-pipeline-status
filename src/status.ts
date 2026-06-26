@@ -194,7 +194,13 @@ export function workflowArgsFor(setting: string): string[] {
 /** The failure-notification text, naming the actual failing workflow(s). */
 export function failureMessage(agg: Aggregate): string {
   if (agg.failing > 1) {
-    return `${agg.failing} of ${agg.total} workflows failing on ${agg.primary.headBranch}`;
+    // With branch:"*" the failing runs can span branches, so only name a branch
+    // when they all share one (otherwise "on <branch>" would be misleading).
+    const branches = new Set(
+      agg.workflows.filter((w) => w.circle === 'failure').map((w) => w.run.headBranch),
+    );
+    const where = branches.size === 1 ? ` on ${agg.primary.headBranch}` : '';
+    return `${agg.failing} of ${agg.total} workflows failing${where}`;
   }
   return `${agg.primary.workflowName} failed on ${agg.primary.headBranch}`;
 }

@@ -28,7 +28,7 @@ jobs:
         run: npm run compile
 
       - name: Guard against an empty test run
-        run: test -n "$(ls out/test/*.test.js 2>/dev/null)" || { echo '::error::no compiled test files found'; exit 1; }
+        run: test -n "$(find out/test -name '*.test.js' -print -quit 2>/dev/null)" || { echo '::error::no compiled test files found'; exit 1; }
 
       - name: Run tests
         run: npm test

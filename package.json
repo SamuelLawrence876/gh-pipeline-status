@@ -2,14 +2,22 @@
   "name": "gh-pipeline-status",
   "displayName": "GH Pipeline Status",
   "description": "Shows a green / red / pending circle in the status bar based on your GitHub Actions pipeline status.",
-  "version": "0.1.0",
-  "publisher": "sam",
+  "version": "1.0.0",
+  "publisher": "SamuelLawrence876",
   "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SamuelLawrence876/gh-pipeline-status.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SamuelLawrence876/gh-pipeline-status/issues"
+  },
+  "homepage": "https://github.com/SamuelLawrence876/gh-pipeline-status#readme",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "SCM Providers",
     "Other"
   ],
   "keywords": [
@@ -75,12 +83,15 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "pretest": "tsc -p ./",
-    "test": "node --test \"out/test/**/*.test.js\""
+    "test": "node --test \"out/test/**/*.test.js\"",
+    "package": "vsce package",
+    "publish": "vsce publish"
   },
   "devDependencies": {
     "@eslint/js": "^9.13.0",
     "@types/node": "~18.19.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.0",
     "eslint": "^9.13.0",
     "prettier": "^3.3.0",
     "typescript": "^5.4.0",
