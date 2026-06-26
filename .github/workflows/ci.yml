@@ -18,5 +18,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Compile
+        run: npm run compile
+
+      - name: Guard against an empty test run
+        run: test -n "$(ls out/test/*.test.js 2>/dev/null)" || { echo '::error::no compiled test files found'; exit 1; }
+
       - name: Run tests
         run: npm test
+
+      - name: Verify the extension packages
+        run: npx --yes @vscode/vsce package --no-dependencies -o /tmp/ext.vsix

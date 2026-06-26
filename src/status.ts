@@ -296,7 +296,10 @@ export function escapeMarkdown(text: string): string {
  * break the span across lines.
  */
 export function escapeInlineCode(text: string): string {
-  return text.replace(/`/g, '').replace(/[\r\n]+/g, ' ').trim();
+  return text
+    .replace(/`/g, '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
 }
 
 /** True only if `url` parses as an `https:` URL. Used to gate `openExternal`. */
