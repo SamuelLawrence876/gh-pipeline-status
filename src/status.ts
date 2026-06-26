@@ -104,7 +104,9 @@ export function classifyError(err: unknown): ErrorInfo {
   return {
     circle: 'unknown',
     label: 'error',
-    tooltip: `gh error: ${(e?.stderr || e?.message || 'unknown').toString().trim()}`,
+    // The raw gh stderr/message can echo branch names, URLs or parse output, so
+    // escape it before it lands (unescaped) in the Markdown tooltip via render().
+    tooltip: `gh error: ${escapeMarkdown((e?.stderr || e?.message || 'unknown').toString().trim())}`,
   };
 }
 
@@ -120,6 +122,35 @@ export function repoNameFromRemoteUrl(url: string): string | undefined {
     .replace(/\.git$/, '');
   const m = cleaned.match(/[:/]([^/:]+\/[^/]+)$/);
   return m ? m[1] : undefined;
+}
+
+/**
+ * Escape characters that have structural meaning in Markdown, so that
+ * attacker-controllable strings (commit titles, branch names, workflow names)
+ * rendered in the hover tooltip can't inject links, code spans, emphasis,
+ * headings, tables, raw HTML, or — historically — `command:` links.
+ */
+export function escapeMarkdown(text: string): string {
+  return text.replace(/[\\`*_{}[\]()#+.!|<>~-]/g, '\\$&');
+}
+
+/**
+ * Make a string safe to drop inside a Markdown inline code span (between
+ * backticks). Backslash escapes are NOT processed inside code spans, so the only
+ * way out of one is a literal backtick — strip those, plus newlines that would
+ * break the span across lines.
+ */
+export function escapeInlineCode(text: string): string {
+  return text.replace(/`/g, '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+/** True only if `url` parses as an `https:` URL. Used to gate `openExternal`. */
+export function isHttpsUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 /** Human-friendly age of an ISO timestamp relative to `now` (ms). */
