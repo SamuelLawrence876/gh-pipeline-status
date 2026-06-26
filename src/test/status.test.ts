@@ -304,3 +304,11 @@ test('failureMessage: names the failing workflow, or counts when several fail', 
   ])!;
   assert.equal(failureMessage(many), '2 of 3 workflows failing on dev');
 });
+
+test('failureMessage: omits the branch when failures span multiple branches', () => {
+  const agg = aggregateRuns([
+    makeRun({ workflowName: 'A', conclusion: 'failure', headBranch: 'main' }),
+    makeRun({ workflowName: 'B', conclusion: 'failure', headBranch: 'release' }),
+  ])!;
+  assert.equal(failureMessage(agg), '2 of 2 workflows failing');
+});

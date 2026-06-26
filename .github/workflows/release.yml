@@ -1,0 +1,38 @@
+name: Release
+
+# Publishes to the VS Code Marketplace when a v* tag is pushed.
+# Requires a VSCE_PAT repository secret (a Marketplace Personal Access Token);
+# until that is set, this workflow will fail fast on the publish step only.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Compile
+        run: npm run compile
+
+      - name: Run tests
+        run: npm test
+
+      - name: Publish to the VS Code Marketplace
+        run: npx --yes @vscode/vsce publish --no-dependencies
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
