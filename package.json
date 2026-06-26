@@ -88,7 +88,7 @@
     "publish": "vsce publish"
   },
   "devDependencies": {
-    "@eslint/js": "^9.13.0",
+    "@eslint/js": "^10.0.1",
     "@types/node": "~18.19.0",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^3.2.0",
