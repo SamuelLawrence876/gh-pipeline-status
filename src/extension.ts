@@ -2,7 +2,15 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { EMOJI, Run, mapRun, branchArgsFor, classifyError, formatWhen } from './status';
+import {
+  EMOJI,
+  Run,
+  mapRun,
+  branchArgsFor,
+  classifyError,
+  formatWhen,
+  repoNameFromRemoteUrl,
+} from './status';
 
 const execFileAsync = promisify(execFile);
 
@@ -16,6 +24,7 @@ let latestRunUrl: string | undefined;
 // within the same repo.
 let currentCwd: string | undefined;
 let currentRepoRoot: string | undefined;
+let currentRepoLabel: string | undefined; // "owner/repo" shown in the tooltip
 
 export function activate(context: vscode.ExtensionContext) {
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -87,6 +96,7 @@ async function updateContext(force: boolean) {
   if (!dir) {
     currentCwd = undefined;
     currentRepoRoot = undefined;
+    currentRepoLabel = undefined;
     latestRunUrl = undefined;
     render(EMOJI.unknown, 'Open a file inside a GitHub repository.');
     return;
@@ -99,6 +109,7 @@ async function updateContext(force: boolean) {
 
   currentCwd = dir;
   currentRepoRoot = root;
+  currentRepoLabel = await repoLabel(dir, root);
   await refresh();
 }
 
@@ -148,28 +159,47 @@ function applyRun(run: Run) {
   const { circle, label } = mapRun(run);
 
   const when = formatWhen(run.createdAt, Date.now());
-  const tooltip = new vscode.MarkdownString(
-    [
-      `**${run.workflowName}** — ${label}`,
-      '',
-      `${run.displayTitle}`,
-      '',
-      `Branch: \`${run.headBranch}\`${when ? `  ·  ${when}` : ''}`,
-      '',
-      '_Click to open this run on GitHub._',
-    ].join('\n'),
-  );
-  tooltip.isTrusted = true;
+  const body = [
+    `**${run.workflowName}** — ${label}`,
+    '',
+    `${run.displayTitle}`,
+    '',
+    `Branch: \`${run.headBranch}\`${when ? `  ·  ${when}` : ''}`,
+    '',
+    '_Click to open this run on GitHub._',
+  ].join('\n');
 
-  render(EMOJI[circle], tooltip, label);
+  render(EMOJI[circle], body, label);
 }
 
-function render(emoji: string, tooltip: string | vscode.MarkdownString, label = '') {
+/** Build the tooltip (repo header + body) and update the status bar item. */
+function render(emoji: string, body: string, label = '') {
   const showText = vscode.workspace
     .getConfiguration('ghPipelineStatus')
     .get<boolean>('showText', false);
   statusBarItem.text = emoji + (showText && label ? ` ${label}` : '');
-  statusBarItem.tooltip = tooltip;
+
+  const md = new vscode.MarkdownString();
+  md.isTrusted = true;
+  if (currentRepoLabel) {
+    md.appendMarkdown(`📁 \`${currentRepoLabel}\`\n\n---\n\n`);
+  }
+  md.appendMarkdown(body);
+  statusBarItem.tooltip = md;
+}
+
+/** Resolve "owner/repo" from the remote, falling back to the repo folder name. */
+async function repoLabel(dir: string, root: string | undefined): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync('git', ['remote', 'get-url', 'origin'], { cwd: dir });
+    const name = repoNameFromRemoteUrl(stdout);
+    if (name) {
+      return name;
+    }
+  } catch {
+    // no origin remote — fall back below
+  }
+  return root ? path.basename(root) : undefined;
 }
 
 function schedulePolling() {
