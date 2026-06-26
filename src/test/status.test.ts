@@ -9,7 +9,29 @@ import {
   escapeMarkdown,
   escapeInlineCode,
   isHttpsUrl,
+  aggregateRuns,
+  humanizeLabel,
+  barStyle,
+  buildTooltipBody,
+  shortStatus,
+  workflowArgsFor,
+  failureMessage,
+  Run,
 } from '../status';
+
+function makeRun(over: Partial<Run> = {}): Run {
+  return {
+    databaseId: 1,
+    status: 'completed',
+    conclusion: 'success',
+    displayTitle: 'Some commit',
+    workflowName: 'CI',
+    url: 'https://github.com/o/r/actions/runs/1',
+    headBranch: 'main',
+    createdAt: '2026-01-01T00:00:00Z',
+    ...over,
+  };
+}
 
 test('mapRun: in-progress run is pending', () => {
   assert.deepEqual(mapRun({ status: 'in_progress', conclusion: null }), {
@@ -155,4 +177,130 @@ test('isHttpsUrl: accepts https, rejects everything else', () => {
   assert.equal(isHttpsUrl('command:workbench.action.terminal.new'), false);
   assert.equal(isHttpsUrl('file:///etc/passwd'), false);
   assert.equal(isHttpsUrl('not a url'), false);
+});
+
+test('aggregateRuns: empty list is undefined', () => {
+  assert.equal(aggregateRuns([]), undefined);
+});
+
+test('aggregateRuns: keeps the latest run per workflow (newest-first input)', () => {
+  const agg = aggregateRuns([
+    makeRun({ workflowName: 'CI', conclusion: 'success', databaseId: 3 }),
+    makeRun({ workflowName: 'CI', conclusion: 'failure', databaseId: 2 }), // older, ignored
+    makeRun({ workflowName: 'Lint', conclusion: 'success', databaseId: 1 }),
+  ])!;
+  assert.equal(agg.total, 2);
+  assert.equal(agg.failing, 0);
+  assert.equal(agg.circle, 'success');
+});
+
+test('aggregateRuns: a failing sibling drives the worst status and the click target', () => {
+  const agg = aggregateRuns([
+    makeRun({ workflowName: 'Lint', conclusion: 'success', url: 'https://x/ok' }),
+    makeRun({ workflowName: 'CI', conclusion: 'failure', url: 'https://x/bad' }),
+    makeRun({ workflowName: 'Deploy', status: 'in_progress', conclusion: null }),
+  ])!;
+  assert.equal(agg.circle, 'failure');
+  assert.equal(agg.failing, 1);
+  assert.equal(agg.total, 3);
+  assert.equal(agg.primary.url, 'https://x/bad'); // click opens the failing run
+});
+
+test('aggregateRuns: pending outranks success but not failure', () => {
+  const pendingOnly = aggregateRuns([
+    makeRun({ workflowName: 'A', conclusion: 'success' }),
+    makeRun({ workflowName: 'B', status: 'queued', conclusion: null }),
+  ])!;
+  assert.equal(pendingOnly.circle, 'pending');
+});
+
+test('humanizeLabel: underscores to spaces, sentence case', () => {
+  assert.equal(humanizeLabel('in_progress'), 'In progress');
+  assert.equal(humanizeLabel('startup_failure'), 'Startup failure');
+  assert.equal(humanizeLabel('success'), 'Success');
+  assert.equal(humanizeLabel(''), '');
+});
+
+test('barStyle: traffic-light mapping', () => {
+  assert.deepEqual(barStyle('success'), { icon: '$(circle-filled)', color: 'charts.green' });
+  assert.deepEqual(barStyle('failure'), { icon: '$(circle-filled)', background: 'error' });
+  assert.equal(barStyle('pending').icon, '$(sync~spin)');
+  assert.equal(barStyle('neutral').background, undefined);
+});
+
+test('shortStatus: failing count when many, humanized label otherwise', () => {
+  const failing = aggregateRuns([
+    makeRun({ workflowName: 'A', conclusion: 'failure' }),
+    makeRun({ workflowName: 'B', conclusion: 'success' }),
+  ])!;
+  assert.equal(shortStatus(failing), '1/2 failing');
+
+  const single = aggregateRuns([makeRun({ status: 'in_progress', conclusion: null })])!;
+  assert.equal(shortStatus(single), 'In progress');
+});
+
+test('buildTooltipBody: single workflow shows the commit title and a click hint', () => {
+  const agg = aggregateRuns([makeRun({ displayTitle: 'Fix the bug', conclusion: 'success' })])!;
+  const body = buildTooltipBody(agg, Date.parse('2026-01-01T00:00:00Z'));
+  assert.ok(body.includes('**CI** — Success'));
+  assert.ok(body.includes('Fix the bug'));
+  assert.ok(body.includes('Click to open this run'));
+});
+
+test('buildTooltipBody: multi-workflow shows the failing count and per-workflow lines', () => {
+  const agg = aggregateRuns([
+    makeRun({ workflowName: 'CI', conclusion: 'failure' }),
+    makeRun({ workflowName: 'Lint', conclusion: 'success' }),
+  ])!;
+  const body = buildTooltipBody(agg, Date.parse('2026-01-01T00:00:00Z'));
+  assert.ok(body.includes('1 of 2 workflows failing'));
+  assert.ok(body.includes('Click to open the failing run'));
+});
+
+test('buildTooltipBody: escapes attacker-controlled run metadata', () => {
+  const agg = aggregateRuns([
+    makeRun({ displayTitle: '[x](command:evil)', conclusion: 'success' }),
+  ])!;
+  const body = buildTooltipBody(agg, Date.parse('2026-01-01T00:00:00Z'));
+  assert.ok(!/\[[^\]]*\]\([^)]*\)/.test(body));
+});
+
+test('workflowArgsFor: empty means no filter, a name pins one workflow', () => {
+  assert.deepEqual(workflowArgsFor(''), []);
+  assert.deepEqual(workflowArgsFor('  '), []);
+  assert.deepEqual(workflowArgsFor('ci.yml'), ['--workflow', 'ci.yml']);
+});
+
+test('aggregateRuns: same display name but different workflow ids are not merged', () => {
+  const agg = aggregateRuns([
+    makeRun({ workflowName: 'CI', workflowDatabaseId: 1, conclusion: 'success' }),
+    makeRun({ workflowName: 'CI', workflowDatabaseId: 2, conclusion: 'failure' }),
+  ])!;
+  assert.equal(agg.total, 2); // not collapsed into one
+  assert.equal(agg.failing, 1);
+  assert.equal(agg.circle, 'failure'); // the failing sibling is not masked
+});
+
+test('aggregateRuns: same workflow id keeps only the latest run', () => {
+  const agg = aggregateRuns([
+    makeRun({ workflowName: 'CI', workflowDatabaseId: 1, conclusion: 'success' }),
+    makeRun({ workflowName: 'CI', workflowDatabaseId: 1, conclusion: 'failure' }),
+  ])!;
+  assert.equal(agg.total, 1);
+  assert.equal(agg.circle, 'success');
+});
+
+test('failureMessage: names the failing workflow, or counts when several fail', () => {
+  const one = aggregateRuns([
+    makeRun({ workflowName: 'Deploy', conclusion: 'failure', headBranch: 'main' }),
+    makeRun({ workflowName: 'CI', conclusion: 'success' }),
+  ])!;
+  assert.equal(failureMessage(one), 'Deploy failed on main');
+
+  const many = aggregateRuns([
+    makeRun({ workflowName: 'A', conclusion: 'failure', headBranch: 'dev' }),
+    makeRun({ workflowName: 'B', conclusion: 'failure', headBranch: 'dev' }),
+    makeRun({ workflowName: 'C', conclusion: 'success' }),
+  ])!;
+  assert.equal(failureMessage(many), '2 of 3 workflows failing on dev');
 });

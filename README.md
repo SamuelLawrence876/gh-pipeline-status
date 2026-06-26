@@ -10,8 +10,14 @@ your GitHub Actions pipeline status for the repo you have open.
 | 🟡 | Run in progress / queued / waiting (pending) |
 | ⚪ | No runs, cancelled/skipped, or a problem (hover for details) |
 
-Hover the circle for the workflow name, branch, commit title, and age.
-Click it to open that run on GitHub.
+When a repo has several workflows it aggregates them: the circle shows the
+**worst** status (so a passing run never hides a failing sibling), and the
+tooltip lists each workflow with an `N of M failing` summary. A failing pipeline
+turns the whole status-bar item red, and (opt-out) pops a notification when CI
+transitions into failure.
+
+Hover the circle for the per-workflow breakdown, branch, commit title, and age.
+Click it to open the run on GitHub (the failing one, if any).
 
 It follows the **repo of the file you're focused on**, so you can keep one big
 parent folder (e.g. `~/projects`) open with many repos inside and the circle
@@ -49,9 +55,11 @@ code --install-extension gh-pipeline-status-0.0.1.vsix
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `ghPipelineStatus.pollInterval` | `60` | Refresh interval, in seconds (min 10). |
+| `ghPipelineStatus.pollInterval` | `60` | Refresh interval, in seconds (min 10). Polling pauses while the window is unfocused. |
 | `ghPipelineStatus.branch` | `""` | Branch to track. Empty = currently checked-out branch. A name = always that branch. `*` = latest run on any branch. |
-| `ghPipelineStatus.showText` | `false` | Show the status text next to the circle. |
+| `ghPipelineStatus.workflow` | `""` | Restrict to a single workflow (name or filename, e.g. `CI` or `ci.yml`). Empty = aggregate across all workflows. |
+| `ghPipelineStatus.notifyOnFailure` | `true` | Notify when a tracked pipeline transitions into a failing state. |
+| `ghPipelineStatus.showText` | `false` | Show the status text (e.g. `Success`, `1/3 failing`) next to the circle. |
 
 ## Commands
 
