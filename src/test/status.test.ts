@@ -6,6 +6,9 @@ import {
   classifyError,
   formatWhen,
   repoNameFromRemoteUrl,
+  escapeMarkdown,
+  escapeInlineCode,
+  isHttpsUrl,
 } from '../status';
 
 test('mapRun: in-progress run is pending', () => {
@@ -71,6 +74,14 @@ test('classifyError: generic error falls through', () => {
   assert.equal(classifyError({ stderr: 'boom' }).label, 'error');
 });
 
+test('classifyError: escapes markdown in the raw error tooltip', () => {
+  const info = classifyError({ stderr: 'failed on [x](https://evil.example)' });
+  assert.equal(info.label, 'error');
+  // The link syntax must not survive into the (untrusted) Markdown tooltip.
+  assert.ok(!/\[[^\]]*\]\([^)]*\)/.test(info.tooltip));
+  assert.ok(info.tooltip.startsWith('gh error: '));
+});
+
 test('formatWhen: recent is "just now"', () => {
   const now = Date.parse('2026-01-01T00:00:30Z');
   assert.equal(formatWhen('2026-01-01T00:00:00Z', now), 'just now');
@@ -108,4 +119,40 @@ test('repoNameFromRemoteUrl: trailing slash, no .git', () => {
 
 test('repoNameFromRemoteUrl: unparseable returns undefined', () => {
   assert.equal(repoNameFromRemoteUrl('not-a-url'), undefined);
+});
+
+test('escapeMarkdown: neutralises a command-link injection in a commit title', () => {
+  const malicious = '[click me](command:workbench.action.terminal.new)';
+  const escaped = escapeMarkdown(malicious);
+  // No unescaped link syntax survives, so Markdown renders it as inert text.
+  assert.ok(!/\[[^\]]*\]\([^)]*\)/.test(escaped));
+  assert.ok(escaped.includes('\\['));
+  assert.ok(escaped.includes('\\('));
+});
+
+test('escapeMarkdown: escapes emphasis, code, html and heading characters', () => {
+  assert.equal(escapeMarkdown('*x*'), '\\*x\\*');
+  assert.equal(escapeMarkdown('`x`'), '\\`x\\`');
+  assert.equal(escapeMarkdown('<img>'), '\\<img\\>');
+  assert.equal(escapeMarkdown('# h'), '\\# h');
+});
+
+test('escapeMarkdown: leaves plain text untouched', () => {
+  assert.equal(escapeMarkdown('Fix the thing'), 'Fix the thing');
+});
+
+test('escapeInlineCode: strips backticks that would break out of the span', () => {
+  assert.equal(escapeInlineCode('main`](command:x)'), 'main](command:x)');
+});
+
+test('escapeInlineCode: collapses newlines and trims', () => {
+  assert.equal(escapeInlineCode('  feature/\r\nx  '), 'feature/ x');
+});
+
+test('isHttpsUrl: accepts https, rejects everything else', () => {
+  assert.equal(isHttpsUrl('https://github.com/o/r/actions/runs/1'), true);
+  assert.equal(isHttpsUrl('http://github.com'), false);
+  assert.equal(isHttpsUrl('command:workbench.action.terminal.new'), false);
+  assert.equal(isHttpsUrl('file:///etc/passwd'), false);
+  assert.equal(isHttpsUrl('not a url'), false);
 });
