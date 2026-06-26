@@ -2,7 +2,7 @@
   "name": "gh-pipeline-status",
   "displayName": "GH Pipeline Status",
   "description": "Shows a green / red / pending circle in the status bar based on your GitHub Actions pipeline status.",
-  "version": "0.0.4",
+  "version": "0.1.0",
   "publisher": "sam",
   "license": "MIT",
   "engines": {
@@ -48,10 +48,20 @@
           "default": "",
           "description": "Branch to track. Leave empty to track the currently checked-out branch. Set a branch name to always track that branch, or '*' to track the latest run across all branches."
         },
+        "ghPipelineStatus.workflow": {
+          "type": "string",
+          "default": "",
+          "description": "Restrict to a single workflow (its name or filename, e.g. 'CI' or 'ci.yml'). Leave empty to aggregate across all workflows."
+        },
+        "ghPipelineStatus.notifyOnFailure": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when a tracked pipeline transitions into a failing state."
+        },
         "ghPipelineStatus.showText": {
           "type": "boolean",
           "default": false,
-          "description": "Show the status text (e.g. 'success', 'in_progress') next to the circle."
+          "description": "Show the status text (e.g. 'Success', '1/3 failing') next to the circle."
         }
       }
     }

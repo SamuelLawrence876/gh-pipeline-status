@@ -3,16 +3,24 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import {
-  EMOJI,
   Run,
-  mapRun,
+  Circle,
+  Aggregate,
+  BarStyle,
   branchArgsFor,
+  workflowArgsFor,
   classifyError,
-  formatWhen,
   repoNameFromRemoteUrl,
-  escapeMarkdown,
   escapeInlineCode,
   isHttpsUrl,
+  aggregateRuns,
+  buildTooltipBody,
+  shortStatus,
+  humanizeLabel,
+  failureMessage,
+  barStyle,
+  BAR_ERROR,
+  BAR_IDLE,
 } from './status';
 
 const execFileAsync = promisify(execFile);
@@ -21,6 +29,14 @@ let statusBarItem: vscode.StatusBarItem;
 let timer: NodeJS.Timeout | undefined;
 let editorDebounce: NodeJS.Timeout | undefined;
 let latestRunUrl: string | undefined;
+let stopped = false; // set on deactivate so a settling poll tick doesn't re-arm
+let wasFocused = false; // to refresh only on an actual unfocused -> focused edge
+
+// Single-flight state for refresh(): never run two `gh` queries at once; if a
+// refresh is requested while one is in flight, run exactly one more afterwards
+// (so a repo switch mid-flight still gets painted).
+let refreshing = false;
+let refreshRequested = false;
 
 // The directory we run `gh`/`git` in (a folder inside the current repo), and the
 // resolved repo top-level — used to skip redundant queries when you switch files
@@ -44,8 +60,22 @@ let contextSeq = 0;
 // next same-repo editor change instead of waiting a whole poll interval.
 let lastRefreshErrored = false;
 
+// Last seen worst-status per repo+branch+workflow scope, so we only toast on an
+// actual transition INTO failure (never when merely focusing an already-red repo).
+const lastConclusions = new Map<string, Circle>();
+
+function config() {
+  return vscode.workspace.getConfiguration('ghPipelineStatus');
+}
+
 export function activate(context: vscode.ExtensionContext) {
-  statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  stopped = false;
+  statusBarItem = vscode.window.createStatusBarItem(
+    'ghPipelineStatus.status',
+    vscode.StatusBarAlignment.Left,
+    100,
+  );
+  statusBarItem.name = 'GH Pipeline Status';
   statusBarItem.command = 'ghPipelineStatus.openRun';
   context.subscriptions.push(statusBarItem);
   statusBarItem.show();
@@ -56,7 +86,11 @@ export function activate(context: vscode.ExtensionContext) {
       if (latestRunUrl && isHttpsUrl(latestRunUrl)) {
         void vscode.env.openExternal(vscode.Uri.parse(latestRunUrl));
       } else {
-        void updateContext(true);
+        // No run to open yet — give a visible cue while we re-check.
+        void vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Window, title: 'GH Pipeline: checking…' },
+          () => updateContext(true),
+        );
       }
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -71,18 +105,30 @@ export function activate(context: vscode.ExtensionContext) {
       }
       editorDebounce = setTimeout(() => void updateContext(false), 300);
     }),
+    vscode.window.onDidChangeWindowState((state) => {
+      // Only catch up on a real unfocused -> focused transition; the event also
+      // fires on activity/idle toggles while the window stays focused.
+      if (state.focused && !wasFocused) {
+        void refresh();
+      }
+      wasFocused = state.focused;
+    }),
   );
 
+  wasFocused = vscode.window.state.focused;
   schedulePolling();
   void updateContext(true);
 }
 
 export function deactivate() {
+  stopped = true;
   if (timer) {
-    clearInterval(timer);
+    clearTimeout(timer);
+    timer = undefined;
   }
   if (editorDebounce) {
     clearTimeout(editorDebounce);
+    editorDebounce = undefined;
   }
 }
 
@@ -127,7 +173,7 @@ async function updateContext(force: boolean) {
     currentRepoLabel = undefined;
     latestRunUrl = undefined;
     lastRefreshErrored = false;
-    render(EMOJI.unknown, 'Open a file inside a GitHub repository.');
+    render(BAR_IDLE, 'Open a file inside a GitHub repository.', '', 'no repository open');
     return;
   }
 
@@ -153,7 +199,28 @@ async function updateContext(force: boolean) {
   await refresh();
 }
 
+/**
+ * Single-flight wrapper: coalesces concurrent callers (poll tick, editor switch,
+ * focus, config change, manual refresh) so at most one `gh` query runs at a time,
+ * while still re-running once if a request arrives mid-flight (e.g. a repo switch).
+ */
 async function refresh() {
+  if (refreshing) {
+    refreshRequested = true;
+    return;
+  }
+  refreshing = true;
+  try {
+    do {
+      refreshRequested = false;
+      await runRefresh();
+    } while (refreshRequested);
+  } finally {
+    refreshing = false;
+  }
+}
+
+async function runRefresh() {
   const cwd = currentCwd;
   if (!cwd) {
     return;
@@ -164,76 +231,99 @@ async function refresh() {
     if (cwd !== currentCwd) {
       return; // repo switched under us — let the new repo's refresh paint
     }
-    const branchArgs = branchArgsFor(
-      vscode.workspace.getConfiguration('ghPipelineStatus').get<string>('branch', ''),
-      branch,
-    );
+    const cfg = config();
+    const args = [
+      'run',
+      'list',
+      // A single bounded query (best-effort): the latest-per-workflow aggregation
+      // only sees workflows whose latest run falls in this window. 100 covers the
+      // realistic branch-scoped case without the cost of an N+1 per-workflow fetch.
+      '--limit',
+      '100',
+      ...branchArgsFor(cfg.get<string>('branch', ''), branch),
+      ...workflowArgsFor(cfg.get<string>('workflow', '')),
+      '--json',
+      'databaseId,status,conclusion,displayTitle,workflowName,workflowDatabaseId,url,headBranch,createdAt',
+    ];
 
-    const { stdout } = await execFileAsync(
-      'gh',
-      [
-        'run',
-        'list',
-        '--limit',
-        '1',
-        ...branchArgs,
-        '--json',
-        'databaseId,status,conclusion,displayTitle,workflowName,url,headBranch,createdAt',
-      ],
-      { cwd },
-    );
+    const { stdout } = await execFileAsync('gh', args, { cwd });
     if (cwd !== currentCwd) {
       return; // user switched repos while gh was running — don't paint stale data
     }
 
-    const runs: Run[] = JSON.parse(stdout);
-    if (!Array.isArray(runs) || runs.length === 0) {
+    const runs: unknown = JSON.parse(stdout);
+    const agg = Array.isArray(runs) ? aggregateRuns(runs as Run[]) : undefined;
+    if (!agg) {
       latestRunUrl = undefined;
       lastRefreshErrored = false;
-      render(EMOJI.unknown, 'No workflow runs found for this repository/branch yet.');
+      render(BAR_IDLE, 'No workflow runs found for this repository/branch yet.', '', 'no runs yet');
       return;
     }
 
     lastRefreshErrored = false;
-    applyRun(runs[0]);
+    applyAggregate(agg);
+
+    // Only track failure transitions when we have a stable repo identity. The key
+    // includes the branch and workflow filter so changing either starts fresh (no
+    // spurious toast for a pre-existing failure) instead of reusing the old scope.
+    if (currentRepoRoot) {
+      const trackBranch = cfg.get<string>('branch', '').trim() || branch || '';
+      const trackWorkflow = cfg.get<string>('workflow', '').trim();
+      // JSON.stringify gives an unambiguous (collision-proof) composite key.
+      maybeNotify(agg, JSON.stringify([currentRepoRoot, trackBranch, trackWorkflow]), cfg);
+    }
   } catch (err: unknown) {
     if (cwd !== currentCwd) {
       return;
     }
     latestRunUrl = undefined;
     lastRefreshErrored = true;
-    const { circle, tooltip } = classifyError(err);
-    render(EMOJI[circle], tooltip);
+    const { label, tooltip } = classifyError(err);
+    render(BAR_ERROR, tooltip, label, label);
   }
 }
 
-function applyRun(run: Run) {
-  latestRunUrl = run.url;
-  const { circle, label } = mapRun(run);
-
-  const when = formatWhen(run.createdAt, Date.now());
-  // Everything interpolated here comes from `gh` (commit titles, branch names,
-  // workflow names) and is attacker-controllable by anyone who can push to the
-  // repo, so escape it before it lands in the Markdown tooltip.
-  const body = [
-    `**${escapeMarkdown(run.workflowName)}** — ${escapeMarkdown(label)}`,
-    '',
-    `${escapeMarkdown(run.displayTitle)}`,
-    '',
-    `Branch: \`${escapeInlineCode(run.headBranch)}\`${when ? `  ·  ${when}` : ''}`,
-    '',
-    '_Click to open this run on GitHub._',
-  ].join('\n');
-
-  render(EMOJI[circle], body, label);
+function applyAggregate(agg: Aggregate) {
+  latestRunUrl = agg.primary.url;
+  const a11y =
+    agg.failing > 0 && agg.total > 1
+      ? `${agg.failing} of ${agg.total} workflows failing`
+      : humanizeLabel(agg.label);
+  render(barStyle(agg.circle), buildTooltipBody(agg, Date.now()), shortStatus(agg), a11y);
 }
 
-/** Build the tooltip (repo header + body) and update the status bar item. */
-function render(emoji: string, body: string, label = '') {
-  const showText = vscode.workspace
-    .getConfiguration('ghPipelineStatus')
-    .get<boolean>('showText', false);
-  statusBarItem.text = emoji + (showText && label ? ` ${label}` : '');
+/** Toast once when a repo+branch+workflow scope transitions into failure. */
+function maybeNotify(agg: Aggregate, key: string, cfg: vscode.WorkspaceConfiguration) {
+  const prev = lastConclusions.get(key);
+  lastConclusions.set(key, agg.circle);
+  if (!cfg.get<boolean>('notifyOnFailure', true)) {
+    return;
+  }
+  if (agg.circle !== 'failure' || prev === undefined || prev === 'failure') {
+    return; // only fire on an actual non-failure -> failure transition
+  }
+  const url = agg.primary.url;
+  void vscode.window.showWarningMessage(failureMessage(agg), 'Open run').then((choice) => {
+    if (choice === 'Open run' && isHttpsUrl(url)) {
+      void vscode.env.openExternal(vscode.Uri.parse(url));
+    }
+  });
+}
+
+/** Apply a bar style + tooltip + accessibility label to the status bar item. */
+function render(bar: BarStyle, body: string, short: string, a11y: string) {
+  const showText = config().get<boolean>('showText', false);
+  statusBarItem.text = bar.icon + (showText && short ? ` ${short}` : '');
+  statusBarItem.color = bar.color ? new vscode.ThemeColor(bar.color) : undefined;
+  statusBarItem.backgroundColor =
+    bar.background === 'error'
+      ? new vscode.ThemeColor('statusBarItem.errorBackground')
+      : bar.background === 'warning'
+        ? new vscode.ThemeColor('statusBarItem.warningBackground')
+        : undefined;
+  statusBarItem.accessibilityInformation = {
+    label: `GitHub Actions${currentRepoLabel ? ` ${currentRepoLabel}` : ''}: ${a11y || 'status'}`,
+  };
 
   // Note: isTrusted is intentionally left false. The tooltip has no command:
   // links of its own (the click is wired through statusBarItem.command), so
@@ -260,14 +350,30 @@ async function repoLabel(dir: string, root: string | undefined): Promise<string 
   return root ? path.basename(root) : undefined;
 }
 
+/**
+ * Arm the next poll. Uses a self-rescheduling setTimeout (armed only after the
+ * previous tick fully settles) so a slow `gh` call can never let ticks stack up.
+ */
 function schedulePolling() {
   if (timer) {
-    clearInterval(timer);
+    clearTimeout(timer);
+    timer = undefined;
   }
-  const seconds = vscode.workspace
-    .getConfiguration('ghPipelineStatus')
-    .get<number>('pollInterval', 60);
-  timer = setInterval(() => refresh(), Math.max(10, seconds) * 1000);
+  if (stopped) {
+    return;
+  }
+  const seconds = Math.max(10, config().get<number>('pollInterval', 60));
+  timer = setTimeout(() => void pollTick(), seconds * 1000);
+}
+
+async function pollTick() {
+  timer = undefined;
+  // Don't poll the network while the window is in the background; onDidChangeWindowState
+  // triggers an immediate catch-up refresh when focus returns.
+  if (vscode.window.state.focused) {
+    await refresh();
+  }
+  schedulePolling(); // arm the next tick only now that this one has settled
 }
 
 async function gitTopLevel(cwd: string): Promise<string | undefined> {
