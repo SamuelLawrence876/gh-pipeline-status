@@ -1,0 +1,71 @@
+{
+  "name": "gh-pipeline-status",
+  "displayName": "GH Pipeline Status",
+  "description": "Shows a green / red / pending circle in the status bar based on your GitHub Actions pipeline status.",
+  "version": "0.0.1",
+  "publisher": "sam",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "github",
+    "actions",
+    "ci",
+    "pipeline",
+    "status bar"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "ghPipelineStatus.refresh",
+        "title": "GH Pipeline: Refresh Status"
+      },
+      {
+        "command": "ghPipelineStatus.openRun",
+        "title": "GH Pipeline: Open Latest Run"
+      }
+    ],
+    "configuration": {
+      "title": "GH Pipeline Status",
+      "properties": {
+        "ghPipelineStatus.pollInterval": {
+          "type": "number",
+          "default": 60,
+          "minimum": 10,
+          "description": "How often (in seconds) to refresh the pipeline status."
+        },
+        "ghPipelineStatus.branch": {
+          "type": "string",
+          "default": "",
+          "description": "Branch to track. Leave empty to track the currently checked-out branch. Set a branch name to always track that branch, or '*' to track the latest run across all branches."
+        },
+        "ghPipelineStatus.showText": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the status text (e.g. 'success', 'in_progress') next to the circle."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "tsc -p ./",
+    "test": "node --test \"out/test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}
