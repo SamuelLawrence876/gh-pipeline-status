@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapRun, branchArgsFor, classifyError, formatWhen } from '../status';
+import {
+  mapRun,
+  branchArgsFor,
+  classifyError,
+  formatWhen,
+  repoNameFromRemoteUrl,
+} from '../status';
 
 test('mapRun: in-progress run is pending', () => {
   assert.deepEqual(mapRun({ status: 'in_progress', conclusion: null }), {
@@ -79,4 +85,27 @@ test('formatWhen: minutes, hours, days', () => {
 
 test('formatWhen: invalid date is empty', () => {
   assert.equal(formatWhen('not-a-date', 0), '');
+});
+
+test('repoNameFromRemoteUrl: https with .git', () => {
+  assert.equal(
+    repoNameFromRemoteUrl('https://github.com/SamuelLawrence876/gh-pipeline-status.git'),
+    'SamuelLawrence876/gh-pipeline-status',
+  );
+});
+
+test('repoNameFromRemoteUrl: scp-style ssh', () => {
+  assert.equal(repoNameFromRemoteUrl('git@github.com:Owner/Repo.git'), 'Owner/Repo');
+});
+
+test('repoNameFromRemoteUrl: ssh:// url', () => {
+  assert.equal(repoNameFromRemoteUrl('ssh://git@github.com/Owner/Repo.git'), 'Owner/Repo');
+});
+
+test('repoNameFromRemoteUrl: trailing slash, no .git', () => {
+  assert.equal(repoNameFromRemoteUrl('https://github.com/Owner/Repo/'), 'Owner/Repo');
+});
+
+test('repoNameFromRemoteUrl: unparseable returns undefined', () => {
+  assert.equal(repoNameFromRemoteUrl('not-a-url'), undefined);
 });

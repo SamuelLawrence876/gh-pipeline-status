@@ -108,6 +108,20 @@ export function classifyError(err: unknown): ErrorInfo {
   };
 }
 
+/**
+ * Extract `owner/repo` from a git remote URL.
+ * Handles https, scp-style ssh (`git@host:owner/repo`) and `ssh://` forms.
+ * Returns undefined if it can't find a two-segment path.
+ */
+export function repoNameFromRemoteUrl(url: string): string | undefined {
+  const cleaned = url
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\.git$/, '');
+  const m = cleaned.match(/[:/]([^/:]+\/[^/]+)$/);
+  return m ? m[1] : undefined;
+}
+
 /** Human-friendly age of an ISO timestamp relative to `now` (ms). */
 export function formatWhen(iso: string, now: number): string {
   const t = Date.parse(iso);
