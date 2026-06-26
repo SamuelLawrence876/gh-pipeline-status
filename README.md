@@ -3,12 +3,12 @@
 A tiny VS Code extension that puts a 🟢 / 🔴 / 🟡 circle in the status bar based on
 your GitHub Actions pipeline status for the repo you have open.
 
-| Circle | Meaning |
-| --- | --- |
-| 🟢 | Latest run succeeded |
-| 🔴 | Latest run failed (failure / timed out / startup failure) |
-| 🟡 | Run in progress / queued / waiting (pending) |
-| ⚪ | No runs, cancelled/skipped, or a problem (hover for details) |
+| Circle | Meaning                                                      |
+| ------ | ------------------------------------------------------------ |
+| 🟢     | Latest run succeeded                                         |
+| 🔴     | Latest run failed (failure / timed out / startup failure)    |
+| 🟡     | Run in progress / queued / waiting (pending)                 |
+| ⚪     | No runs, cancelled/skipped, or a problem (hover for details) |
 
 When a repo has several workflows it aggregates them: the circle shows the
 **worst** status (so a passing run never hides a failing sibling), and the
@@ -53,13 +53,13 @@ code --install-extension gh-pipeline-status-0.0.1.vsix
 
 ## Settings
 
-| Setting | Default | Description |
-| --- | --- | --- |
-| `ghPipelineStatus.pollInterval` | `60` | Refresh interval, in seconds (min 10). Polling pauses while the window is unfocused. |
-| `ghPipelineStatus.branch` | `""` | Branch to track. Empty = currently checked-out branch. A name = always that branch. `*` = latest run on any branch. |
-| `ghPipelineStatus.workflow` | `""` | Restrict to a single workflow (name or filename, e.g. `CI` or `ci.yml`). Empty = aggregate across all workflows. |
-| `ghPipelineStatus.notifyOnFailure` | `true` | Notify when a tracked pipeline transitions into a failing state. |
-| `ghPipelineStatus.showText` | `false` | Show the status text (e.g. `Success`, `1/3 failing`) next to the circle. |
+| Setting                            | Default | Description                                                                                                         |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ghPipelineStatus.pollInterval`    | `60`    | Refresh interval, in seconds (min 10). Polling pauses while the window is unfocused.                                |
+| `ghPipelineStatus.branch`          | `""`    | Branch to track. Empty = currently checked-out branch. A name = always that branch. `*` = latest run on any branch. |
+| `ghPipelineStatus.workflow`        | `""`    | Restrict to a single workflow (name or filename, e.g. `CI` or `ci.yml`). Empty = aggregate across all workflows.    |
+| `ghPipelineStatus.notifyOnFailure` | `true`  | Notify when a tracked pipeline transitions into a failing state.                                                    |
+| `ghPipelineStatus.showText`        | `false` | Show the status text (e.g. `Success`, `1/3 failing`) next to the circle.                                            |
 
 ## Commands
 
